@@ -19,7 +19,7 @@ enum class EventType {
 
 enum class MouseButton { Left, Right, Middle };
 
-enum class CursorShape { Arrow, Hand, IBeam, SizeAll, Crosshair, SizeNWSE, SizeNESW, SizeNS, SizeWE, Hidden };
+enum class CursorShape { Arrow, Hand, IBeam, SizeAll, Crosshair, BigCrosshair, SizeNWSE, SizeNESW, SizeNS, SizeWE, Hidden };
 
 // Virtual-key constants mirroring the platform values, so controls and base routing
 // stay independent of platform headers.

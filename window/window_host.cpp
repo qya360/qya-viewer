@@ -2,6 +2,7 @@
 
 #include <windows.h>
 #include <windowsx.h>
+#include <dwmapi.h>
 #include <imm.h>
 #include <gdiplus.h>
 
@@ -9,6 +10,7 @@
 #include <cmath>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "base/page.h"
 #include "window/popup_host.h"
@@ -19,7 +21,41 @@ namespace {
 
 constexpr UINT kMsgRepaint = WM_APP + 1;
 constexpr UINT kMsgSyncHover = WM_APP + 2;
+constexpr UINT_PTR kDesktopOwnerTimerId = 1;
+constexpr UINT kDesktopOwnerTimerMs = 1500;
 constexpr wchar_t kWindowClass[] = L"DesktopAssistantUiWindowHost";
+
+// Show Desktop (Win+D) minimizes every top-level window except the shell's
+// SHELLDLL_DefView.  A stay-on-bottom widget is therefore made an owned window
+// of SHELLDLL_DefView, so Explorer treats it as part of the desktop instead of
+// a normal application window.  The DefView can move between Progman and a
+// WorkerW (and is recreated when Explorer restarts), so the owner is refreshed
+// periodically rather than assuming one fixed shell window.
+HWND findDesktopDefView()
+{
+    HWND found = nullptr;
+    EnumWindows(
+        [](HWND window, LPARAM param) -> BOOL {
+            if (!IsWindowVisible(window)) {
+                return TRUE;
+            }
+            wchar_t className[32] = {};
+            if (GetClassNameW(window, className, 32) == 0) {
+                return TRUE;
+            }
+            if (wcscmp(className, L"Progman") != 0 && wcscmp(className, L"WorkerW") != 0) {
+                return TRUE;
+            }
+            const HWND defView = FindWindowExW(window, nullptr, L"SHELLDLL_DefView", nullptr);
+            if (defView == nullptr) {
+                return TRUE;
+            }
+            *reinterpret_cast<HWND*>(param) = defView;
+            return FALSE;
+        },
+        reinterpret_cast<LPARAM>(&found));
+    return found;
+}
 
 float queryDpiScale(HWND hwnd)
 {
@@ -83,14 +119,125 @@ struct WindowHost::Impl {
     POINT dragStartWindow{};
     bool trackingMouse = false;
     Point lastPointer{};
+    HCURSOR bigCrosshairCursor = nullptr;
+    float bigCrosshairScale = 0.0f;
 
     ~Impl()
     {
+        if (bigCrosshairCursor != nullptr) {
+            DestroyCursor(bigCrosshairCursor);
+            bigCrosshairCursor = nullptr;
+        }
         destroySurface();
         if (memDc != nullptr) {
             DeleteDC(memDc);
             memDc = nullptr;
         }
+    }
+
+    HCURSOR bigCrosshair()
+    {
+        const float targetScale = scale > 0.0f ? scale : 1.0f;
+        if (bigCrosshairCursor != nullptr && std::fabs(bigCrosshairScale - targetScale) < 0.001f) {
+            return bigCrosshairCursor;
+        }
+        if (bigCrosshairCursor != nullptr) {
+            DestroyCursor(bigCrosshairCursor);
+            bigCrosshairCursor = nullptr;
+        }
+        const int arm = std::max(12, static_cast<int>(std::lround(18.0f * targetScale)));
+        const int thickness = std::max(2, static_cast<int>(std::lround(2.0f * targetScale)));
+        const int half = thickness / 2;
+        const int size = std::max(32, arm * 2 + thickness + 4);
+        const int centerX = size / 2;
+        const int centerY = size / 2;
+
+        BITMAPINFO info{};
+        info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        info.bmiHeader.biWidth = size;
+        info.bmiHeader.biHeight = -size;
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        info.bmiHeader.biCompression = BI_RGB;
+        void* bits = nullptr;
+        HBITMAP color = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+        if (color == nullptr || bits == nullptr) {
+            if (color != nullptr) {
+                DeleteObject(color);
+            }
+            return nullptr;
+        }
+        std::memset(bits, 0, static_cast<std::size_t>(size) * static_cast<std::size_t>(size) * 4);
+        auto* pixels = static_cast<unsigned char*>(bits);
+        auto setOpaque = [&](int x, int y) {
+            if (x < 0 || y < 0 || x >= size || y >= size) {
+                return;
+            }
+            auto* p = pixels + (static_cast<std::size_t>(y) * static_cast<std::size_t>(size) + static_cast<std::size_t>(x)) * 4;
+            p[0] = 0;
+            p[1] = 0;
+            p[2] = 0;
+            p[3] = 255;
+        };
+        for (int x = centerX - arm; x <= centerX + arm; ++x) {
+            for (int y = centerY - half; y < centerY - half + thickness; ++y) {
+                setOpaque(x, y);
+            }
+        }
+        for (int y = centerY - arm; y <= centerY + arm; ++y) {
+            for (int x = centerX - half; x < centerX - half + thickness; ++x) {
+                setOpaque(x, y);
+            }
+        }
+
+        const std::size_t maskStride = static_cast<std::size_t>((size + 15) / 16) * 2;
+        std::vector<unsigned char> maskBits(maskStride * static_cast<std::size_t>(size), 0xFF);
+        auto setTransparentMaskBit = [&](int x, int y) {
+            if (x < 0 || y < 0 || x >= size || y >= size) {
+                return;
+            }
+            const std::size_t offset = static_cast<std::size_t>(y) * maskStride + static_cast<std::size_t>(x) / 8;
+            maskBits[offset] &= static_cast<unsigned char>(~(0x80u >> (x % 8)));
+        };
+        for (int x = centerX - arm; x <= centerX + arm; ++x) {
+            for (int y = centerY - half; y < centerY - half + thickness; ++y) {
+                setTransparentMaskBit(x, y);
+            }
+        }
+        for (int y = centerY - arm; y <= centerY + arm; ++y) {
+            for (int x = centerX - half; x < centerX - half + thickness; ++x) {
+                setTransparentMaskBit(x, y);
+            }
+        }
+        HBITMAP mask = CreateBitmap(size, size, 1, 1, maskBits.data());
+        ICONINFO iconInfo{};
+        iconInfo.fIcon = FALSE;
+        iconInfo.xHotspot = static_cast<DWORD>(centerX);
+        iconInfo.yHotspot = static_cast<DWORD>(centerY);
+        iconInfo.hbmMask = mask;
+        iconInfo.hbmColor = color;
+        if (mask != nullptr) {
+            bigCrosshairCursor = CreateIconIndirect(&iconInfo);
+            DeleteObject(mask);
+        }
+        DeleteObject(color);
+        bigCrosshairScale = targetScale;
+        return bigCrosshairCursor;
+    }
+
+    void bindDesktopOwner()
+    {
+        if (hwnd == nullptr || !desc.stayOnBottom) {
+            return;
+        }
+        const HWND defView = findDesktopDefView();
+        if (defView == nullptr || GetWindow(hwnd, GW_OWNER) == defView) {
+            return;
+        }
+        SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(defView));
+        // Owner changes are cached by USER32 until the window is updated.
+        SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
     }
 
     void destroySurface()
@@ -170,6 +317,14 @@ struct WindowHost::Impl {
         }
         if (shape == CursorShape::Hidden) {
             SetCursor(nullptr);
+            return;
+        }
+        if (shape == CursorShape::BigCrosshair) {
+            if (HCURSOR custom = bigCrosshair()) {
+                SetCursor(custom);
+                return;
+            }
+            SetCursor(LoadCursorW(nullptr, IDC_CROSS));
             return;
         }
         LPCWSTR id = IDC_ARROW;
@@ -559,6 +714,12 @@ struct WindowHost::Impl {
             }
             break;
         }
+        case WM_TIMER:
+            if (wParam == kDesktopOwnerTimerId && desc.stayOnBottom) {
+                bindDesktopOwner();
+                return 0;
+            }
+            break;
         case kMsgSyncHover:
             syncHoverWithCursor();
             return 0;
@@ -871,7 +1032,9 @@ struct WindowHost::Impl {
             DestroyWindow(hwnd);
             return 0;
         case WM_DESTROY: {
+            const HWND dying = hwnd;
             hwnd = nullptr;
+            KillTimer(dying, kDesktopOwnerTimerId);
             if (desc.quitOnDestroy) {
                 PostQuitMessage(0);
             }
@@ -1011,6 +1174,15 @@ bool WindowHost::create()
         return false;
     }
     impl_->hwnd = hwnd;
+    if (impl_->desc.stayOnBottom) {
+        // Keep the desktop widget opaque while Aero Peek (Win+,) fades normal
+        // application windows to glass sheets.
+        BOOL excludedFromPeek = TRUE;
+        DwmSetWindowAttribute(hwnd, 12 /* DWMWA_EXCLUDED_FROM_PEEK */, &excludedFromPeek,
+                              sizeof(excludedFromPeek));
+        impl_->bindDesktopOwner();
+        SetTimer(hwnd, kDesktopOwnerTimerId, kDesktopOwnerTimerMs, nullptr);
+    }
     impl_->syncRootBounds();
     return true;
 }
@@ -1020,18 +1192,21 @@ void WindowHost::show()
     if (impl_->hwnd == nullptr) {
         return;
     }
+    if (impl_->desc.stayOnBottom) {
+        impl_->bindDesktopOwner();
+        ShowWindow(impl_->hwnd, SW_SHOWNOACTIVATE);
+        SetWindowPos(impl_->hwnd, HWND_BOTTOM, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        impl_->damageFull = true;
+        impl_->paintNow();
+        impl_->trackingMouse = false;
+        impl_->postHoverSync();
+        return;
+    }
     if (impl_->desc.noActivate) {
         ShowWindow(impl_->hwnd, SW_SHOWNOACTIVATE);
-        if (impl_->desc.stayOnBottom) {
-            SetWindowPos(impl_->hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        }
     } else {
-        if (impl_->desc.stayOnBottom) {
-            ShowWindow(impl_->hwnd, SW_SHOWNOACTIVATE);
-            SetWindowPos(impl_->hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
-        } else {
-            ShowWindow(impl_->hwnd, SW_SHOWNORMAL);
-        }
+        ShowWindow(impl_->hwnd, SW_SHOWNORMAL);
         // The shell's "show desktop" (Win+D) puts WorkerW/Progman on top of the normal band.
         // Feature windows opened while the desktop is foreground must join the topmost band,
         // otherwise they are created behind the desktop icons and appear not to open.
@@ -1041,11 +1216,6 @@ void WindowHost::show()
             GetClassNameW(foreground, fgClass, 32);
         }
         const bool desktopForeground = wcscmp(fgClass, L"WorkerW") == 0 || wcscmp(fgClass, L"Progman") == 0;
-        if (impl_->desc.stayOnBottom) {
-            // Place the desktop widget behind normal application windows while staying
-            // above the shell's desktop layer (verified with Minimize All / Win+D).
-            SetWindowPos(impl_->hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        }
         // Raise into the topmost band first so the window is always visible even when the shell
 // denies foreground activation (e.g. shown from a non-activating panel over another app).
         // It is demoted back to the normal band below once it actually owns the foreground.

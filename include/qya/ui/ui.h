@@ -14,6 +14,7 @@
 #include "controls/basic/card.h"
 #include "controls/basic/icon.h"
 #include "controls/basic/icon_button.h"
+#include "controls/basic/image_view.h"
 #include "controls/basic/label.h"
 #include "controls/data/calendar.h"
 #include "controls/data/empty.h"

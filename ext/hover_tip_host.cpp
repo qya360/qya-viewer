@@ -8,14 +8,15 @@
 
 #include "base/page.h"
 #include "controls/feedback/tooltip.h"
-#include "window/window_host.h"
 #include "theme/tokens.h"
+#include "window/window_host.h"
 
 namespace ui::ext {
 
 namespace {
 constexpr float kMaxTipWidth = 300.0f;
 constexpr float kAnchorGap = 8.0f;
+constexpr float kPanelGap = 10.0f;
 } // namespace
 
 HoverTipHost::HoverTipHost()
@@ -30,10 +31,10 @@ HoverTipHost::~HoverTipHost()
     hide();
 }
 
-void HoverTipHost::show(const std::wstring& text, const Rect& anchor, float scale)
+bool HoverTipHost::present(const std::wstring& text, float scale, float x, float y)
 {
     if (page_ == nullptr || tip_ == nullptr || scale <= 0.0f) {
-        return;
+        return false;
     }
     tip_->setText(text);
     const Size pref = tip_->preferredSize();
@@ -56,7 +57,7 @@ void HoverTipHost::show(const std::wstring& text, const Rect& anchor, float scal
         host_->setRoot(page_.get());
         if (!host_->create()) {
             host_.reset();
-            return;
+            return false;
         }
         lastWidth_ = width;
         lastHeight_ = height;
@@ -71,11 +72,6 @@ void HoverTipHost::show(const std::wstring& text, const Rect& anchor, float scal
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &workArea, 0);
     const float physicalW = width * scale;
     const float physicalH = height * scale;
-    float x = anchor.x + (anchor.width - physicalW) * 0.5f;
-    float y = anchor.bottom() + kAnchorGap * scale;
-    if (y + physicalH > static_cast<float>(workArea.bottom)) {
-        y = anchor.y - kAnchorGap * scale - physicalH;
-    }
     x = std::clamp(x, static_cast<float>(workArea.left),
                    std::max(static_cast<float>(workArea.left), static_cast<float>(workArea.right) - physicalW));
     y = std::clamp(y, static_cast<float>(workArea.top),
@@ -83,6 +79,54 @@ void HoverTipHost::show(const std::wstring& text, const Rect& anchor, float scal
     host_->moveTo(x, y);
     host_->show();
     visible_ = true;
+    return true;
+}
+
+void HoverTipHost::show(const std::wstring& text, const Rect& anchor, float scale)
+{
+    if (page_ == nullptr || tip_ == nullptr || scale <= 0.0f) {
+        return;
+    }
+    tip_->setText(text);
+    const Size pref = tip_->preferredSize();
+    const float width = std::max(16.0f, std::ceil(pref.width));
+    const float height = std::max(16.0f, std::ceil(pref.height));
+    const float physicalW = width * scale;
+    const float physicalH = height * scale;
+
+    RECT workArea{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &workArea, 0);
+    float x = anchor.x + (anchor.width - physicalW) * 0.5f;
+    float y = anchor.bottom() + kAnchorGap * scale;
+    if (y + physicalH > static_cast<float>(workArea.bottom)) {
+        y = anchor.y - kAnchorGap * scale - physicalH;
+    }
+    present(text, scale, x, y);
+}
+
+void HoverTipHost::showBeside(const std::wstring& text, const Rect& anchor, float scale, const Rect& panel,
+                              bool preferLeft)
+{
+    if (page_ == nullptr || tip_ == nullptr || scale <= 0.0f) {
+        return;
+    }
+    tip_->setText(text);
+    const Size pref = tip_->preferredSize();
+    const float width = std::max(16.0f, std::ceil(pref.width));
+    const float height = std::max(16.0f, std::ceil(pref.height));
+    const float physicalW = width * scale;
+    const float physicalH = height * scale;
+
+    RECT workArea{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &workArea, 0);
+    float x = preferLeft ? panel.x - physicalW - kPanelGap * scale : panel.right() + kPanelGap * scale;
+    if (preferLeft && x < static_cast<float>(workArea.left)) {
+        x = panel.right() + kPanelGap * scale;
+    } else if (!preferLeft && x + physicalW > static_cast<float>(workArea.right)) {
+        x = panel.x - physicalW - kPanelGap * scale;
+    }
+    float y = anchor.y + (anchor.height - physicalH) * 0.5f;
+    present(text, scale, x, y);
 }
 
 void HoverTipHost::hide()

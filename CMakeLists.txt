@@ -42,7 +42,7 @@ target_link_libraries(qya_ui_layout PUBLIC qya_ui_base qya_ui_theme qya_ui_rende
 
 file(GLOB QYA_UI_WINDOW_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/window/*.cpp")
 qya_add_ui_dll(qya_ui_window "QYaUI.Window" ${QYA_UI_WINDOW_SOURCES})
-target_link_libraries(qya_ui_window PUBLIC qya_ui_base qya_ui_theme qya_ui_render PRIVATE gdiplus user32 gdi32 imm32)
+target_link_libraries(qya_ui_window PUBLIC qya_ui_base qya_ui_theme qya_ui_render PRIVATE gdiplus user32 gdi32 imm32 dwmapi)
 
 file(GLOB_RECURSE QYA_UI_CONTROLS_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/controls/*.cpp")
 qya_add_ui_dll(qya_ui_controls "QYaUI.Controls" ${QYA_UI_CONTROLS_SOURCES})
