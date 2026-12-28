@@ -102,6 +102,52 @@ void Calendar::setOnMonthChanged(std::function<void(int, int)> callback)
     onMonthChanged_ = std::move(callback);
 }
 
+void Calendar::setMarkerProvider(std::function<int(int, int, int)> provider)
+{
+    markerProvider_ = std::move(provider);
+    invalidate();
+}
+
+bool Calendar::dateAt(const Point& local, int& outYear, int& outMonth, int& outDay) const
+{
+    const Rect grid = gridRect();
+    if (!grid.contains(local)) {
+        return false;
+    }
+    const float cellW = width() / 7.0f;
+    const float cellH = theme::tokens().calendarCellHeight;
+    const int col = static_cast<int>((local.x - grid.x) / std::max(1.0f, cellW));
+    const int row = static_cast<int>((local.y - grid.y) / cellH);
+    if (col < 0 || col >= 7 || row < 0 || row >= 6) {
+        return false;
+    }
+    const int cellIndex = row * 7 + col;
+    const int dayNumber = cellIndex - firstWeekday() + 1;
+    const int days = daysInMonth(year_, month_);
+    int year = year_;
+    int month = month_;
+    int day = dayNumber;
+    if (dayNumber < 1) {
+        month -= 1;
+        if (month < 1) {
+            month = 12;
+            year -= 1;
+        }
+        day = daysInMonth(year, month) + dayNumber;
+    } else if (dayNumber > days) {
+        month += 1;
+        if (month > 12) {
+            month = 1;
+            year += 1;
+        }
+        day = dayNumber - days;
+    }
+    outYear = year;
+    outMonth = month;
+    outDay = day;
+    return true;
+}
+
 Size Calendar::preferredSize() const
 {
     const theme::Tokens& t = theme::tokens();
@@ -348,6 +394,21 @@ void Calendar::paintSelf(Painter& painter)
             textColor = t.textOnAccent;
         } else if (index == hoverCell_ && inMonth) {
             textColor = t.textPrimary;
+        }
+        const int markerMask = markerProvider_ ? markerProvider_(cellYear, cellMonth, day) : 0;
+        if (markerMask != 0) {
+            const float dotSize = 3.2f;
+            const float gap = 2.0f;
+            const int count = (markerMask & 1 ? 1 : 0) + (markerMask & 2 ? 1 : 0);
+            float dotX = cell.x + (cell.width - (count * dotSize + (count - 1) * gap)) * 0.5f;
+            const float dotY = cell.y + cell.height - dotSize - 0.5f;
+            if ((markerMask & 1) != 0) {
+                painter.fillEllipse(Rect{ dotX, dotY, dotSize, dotSize }, t.accent);
+                dotX += dotSize + gap;
+            }
+            if ((markerMask & 2) != 0) {
+                painter.fillEllipse(Rect{ dotX, dotY, dotSize, dotSize }, t.danger);
+            }
         }
         painter.drawText(std::to_wstring(day), cell, textColor, t.fontSizeBase,
                          isSelected ? FontWeight::Medium : FontWeight::Regular, TextAlign::Center, TextVAlign::Middle,

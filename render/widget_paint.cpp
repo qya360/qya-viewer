@@ -32,6 +32,7 @@ void Widget::paint(Painter& painter)
     if (clipped) {
         painter.restore();
     }
+    paintOverlay(painter);
 }
 
 } // namespace ui

@@ -211,6 +211,15 @@ void Widget::setInvalidateHandler(std::function<void(const Rect&)> handler)
     invalidateHandler_ = std::move(handler);
 }
 
+void Widget::setTooltip(std::wstring tooltip)
+{
+    if (tooltip_ == tooltip) {
+        return;
+    }
+    tooltip_ = std::move(tooltip);
+    invalidate();
+}
+
 void Widget::paintSelf(Painter&) {}
 
 } // namespace ui

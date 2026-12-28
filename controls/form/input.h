@@ -3,6 +3,7 @@
 #include <functional>
 #include <string>
 
+#include "base/color.h"
 #include "base/text_edit.h"
 #include "base/widget.h"
 #include "window/timer.h"
@@ -23,6 +24,9 @@ public:
     // Flush inputs have no frame/background of their own (used inside composites like SearchBox).
     void setFlush(bool flush);
     bool flush() const { return flush_; }
+    // Optional product tint (e.g. colored sticky note card) overriding the control surface.
+    void setSurfaceTint(Color background, Color border);
+    void clearSurfaceTint();
     void setReadOnly(bool readOnly);
     bool readOnly() const { return readOnly_; }
     void setMaxLength(std::size_t maxLength);
@@ -67,6 +71,9 @@ private:
     std::wstring composition_;
     bool hover_ = false;
     bool flush_ = false;
+    bool hasSurfaceTint_ = false;
+    Color tintBg_;
+    Color tintBorder_;
     bool readOnly_ = false;
     bool dragging_ = false;
     bool caretOn_ = true;

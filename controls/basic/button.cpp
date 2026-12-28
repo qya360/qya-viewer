@@ -130,7 +130,9 @@ Size Button::preferredSize() const
     float textWidth = 0.0f;
     float textHeight = 0.0f;
     if (!text_.empty()) {
-        const Size measured = render::measureText(t.fontFamily, textSize, true, text_);
+        const bool bold = textBold_ || kind_ != Kind::Ghost;
+        const Size measured =
+            render::measureTextStyled(t.fontFamily, textSize, bold, textItalic_, textUnderline_, textStrike_, text_);
         textWidth = measured.width;
         textHeight = measured.height > 0.0f ? measured.height : textSize * 1.35f;
     }
@@ -277,8 +279,14 @@ void Button::paintSelf(Painter& painter)
     const bool showText = !iconOnly_ && !text_.empty();
     const bool hasImage = image_ != nullptr;
     const bool showIcon = hasImage || !icon_.empty();
-    const float textW = showText ? render::measureText(t.fontFamily, textSize, true, text_).width : 0.0f;
+    const bool measureBold = textBold_ || kind_ != Kind::Ghost;
+    const Size textMeasured =
+        showText ? render::measureTextStyled(t.fontFamily, textSize, measureBold, textItalic_, textUnderline_,
+                                             textStrike_, text_)
+                 : Size{};
+    const float textW = showText ? textMeasured.width : 0.0f;
     const float textH = showText ? textSize * 1.35f : 0.0f;
+    const FontWeight textWeight = textBold_ ? FontWeight::Bold : (kind_ == Kind::Ghost ? FontWeight::Regular : FontWeight::Medium);
     auto drawGlyph = [&painter, this, &foreground, &t, iconSide](const Rect& rect) {
         if (image_ != nullptr) {
             painter.drawImage(image_, rect);
@@ -296,8 +304,9 @@ void Button::paintSelf(Painter& painter)
             y += iconSide + (showText ? gap : 0.0f);
         }
         if (showText) {
-            painter.drawText(text_, Rect{ 0.0f, y, width(), textH }, foreground, textSize, FontWeight::Regular,
-                             TextAlign::Center, TextVAlign::Middle, true);
+            painter.drawTextStyled(text_, Rect{ 0.0f, y, width(), textH }, foreground, textSize, textWeight,
+                                   textItalic_, textUnderline_, textStrike_, TextAlign::Center, TextVAlign::Middle,
+                                   true);
         }
         return;
     }
@@ -311,9 +320,8 @@ void Button::paintSelf(Painter& painter)
         cursorX += iconSide + (showText ? gap : 0.0f);
     }
     if (showText) {
-        painter.drawText(text_, Rect{ cursorX, 0.0f, textW + 2.0f, height() }, foreground, textSize,
-                         kind_ == Kind::Ghost ? FontWeight::Regular : FontWeight::Medium, TextAlign::Left,
-                         TextVAlign::Middle, false);
+        painter.drawTextStyled(text_, Rect{ cursorX, 0.0f, textW + 2.0f, height() }, foreground, textSize, textWeight,
+                               textItalic_, textUnderline_, textStrike_, TextAlign::Left, TextVAlign::Middle, false);
         if (hover_ && underlineOnHover_ && active) {
             const float startX = showIcon ? iconLeftX : cursorX;
             const float y = height() * 0.5f + textH * 0.5f;

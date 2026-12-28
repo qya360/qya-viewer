@@ -36,6 +36,11 @@ public:
     // 0 keeps the token default.
     void setIconSize(float size);
     void setTextSize(float size);
+    // Inline text-style flags (rich-text toolbar B/I/U/S glyphs and similar).
+    void setTextBold(bool bold) { textBold_ = bold; invalidate(); }
+    void setTextItalic(bool italic) { textItalic_ = italic; invalidate(); }
+    void setTextUnderline(bool underline) { textUnderline_ = underline; invalidate(); }
+    void setTextStrike(bool strike) { textStrike_ = strike; invalidate(); }
     void setIconGap(float gap);
     void setUnderlineOnHover(bool underline) { underlineOnHover_ = underline; }
     // Optional custom surface colors for data-driven buttons (overrides the Kind palette).
@@ -67,6 +72,10 @@ private:
     float textSize_ = 0.0f;
     float iconGap_ = 0.0f;
     bool underlineOnHover_ = false;
+    bool textBold_ = false;
+    bool textItalic_ = false;
+    bool textUnderline_ = false;
+    bool textStrike_ = false;
     bool customSurface_ = false;
     Color surfaceBg_;
     Color surfaceHover_;

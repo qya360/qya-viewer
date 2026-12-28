@@ -57,6 +57,23 @@ void Input::setFlush(bool flush)
     invalidate();
 }
 
+void Input::setSurfaceTint(Color background, Color border)
+{
+    hasSurfaceTint_ = true;
+    tintBg_ = background;
+    tintBorder_ = border;
+    invalidate();
+}
+
+void Input::clearSurfaceTint()
+{
+    if (!hasSurfaceTint_) {
+        return;
+    }
+    hasSurfaceTint_ = false;
+    invalidate();
+}
+
 void Input::setReadOnly(bool readOnly)
 {
     if (readOnly_ == readOnly) {
@@ -421,15 +438,17 @@ void Input::paintSelf(Painter& painter)
 
     if (!flush_) {
         const bool isFocused = focused();
-        Color bg = t.controlBg;
-        Color border = hover_ ? t.controlBorderHover : t.controlBorder;
+        Color bg = hasSurfaceTint_ ? tintBg_ : t.controlBg;
+        Color border = hasSurfaceTint_ ? tintBorder_ : (hover_ ? t.controlBorderHover : t.controlBorder);
         if (!active) {
             bg = t.controlDisabledBg;
             border = t.controlBorder.withAlpha(18);
         } else if (isFocused) {
-            bg = t.controlBgHover;
+            if (!hasSurfaceTint_) {
+                bg = t.controlBgHover;
+            }
             border = t.accent;
-        } else if (hover_) {
+        } else if (hover_ && !hasSurfaceTint_) {
             bg = t.controlBgHover;
         }
         painter.fillRoundRect(rect, t.radiusDefault, bg);

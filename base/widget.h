@@ -42,6 +42,9 @@ public:
     bool hitTransparent() const { return hitTransparent_; }
     void setCursor(CursorShape cursor) { cursor_ = cursor; }
     CursorShape cursor() const { return cursor_; }
+    // Optional hover tip text shown as an overlay near the widget (desktop "title" hint).
+    void setTooltip(std::wstring tooltip);
+    const std::wstring& tooltip() const { return tooltip_; }
     void setFocusable(bool focusable) { focusable_ = focusable; }
     bool focusable() const { return focusable_; }
     bool focused() const;
@@ -108,6 +111,9 @@ public:
 
 protected:
     virtual void paintSelf(Painter& painter);
+    // Called after children are painted in this widget's local coordinate space
+    // (used by Page to draw top-most overlays such as hover tooltips).
+    virtual void paintOverlay(Painter&) {}
     // Optional: clip children to this widget's bounds (scroll viewports). Off by default,
     // matching the legacy renderer where decorations may overflow their box.
     virtual bool clipChildren() const { return false; }
@@ -121,6 +127,7 @@ private:
     bool hitTransparent_ = false;
     bool focusable_ = false;
     CursorShape cursor_ = CursorShape::Arrow;
+    std::wstring tooltip_;
     float stretch_ = 0.0f;
     Widget* parent_ = nullptr;
     std::vector<std::unique_ptr<Widget>> children_;

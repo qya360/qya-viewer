@@ -27,6 +27,10 @@ public:
 
     void setOnDateSelected(std::function<void(int year, int month, int day)> callback);
     void setOnMonthChanged(std::function<void(int year, int month)> callback);
+    // Optional per-day marker bitmask provider (bit 0: primary dot, bit 1: secondary dot).
+    void setMarkerProvider(std::function<int(int year, int month, int day)> provider);
+    // Maps a point in calendar-local coordinates to a date cell (including adjacent-month cells).
+    bool dateAt(const Point& local, int& outYear, int& outMonth, int& outDay) const;
 
     Size preferredSize() const override;
 
@@ -62,6 +66,7 @@ private:
     int hoverNav_ = 0; // -1 previous, +1 next, 0 none
     std::function<void(int, int, int)> onDateSelected_;
     std::function<void(int, int)> onMonthChanged_;
+    std::function<int(int, int, int)> markerProvider_;
 };
 
 } // namespace ui

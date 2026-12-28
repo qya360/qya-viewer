@@ -223,6 +223,31 @@ void Painter::drawText(const std::wstring& text, const Rect& rect, const Color& 
     g->DrawString(text.c_str(), static_cast<INT>(text.size()), font, layout, &format, &brush);
 }
 
+void Painter::drawTextStyled(const std::wstring& text, const Rect& rect, const Color& color, float fontSize,
+                             FontWeight weight, bool italic, bool underline, bool strike, TextAlign align,
+                             TextVAlign valign, bool ellipsis, const std::wstring& fontFamily)
+{
+    if (text.empty() || rect.empty() || color.transparent()) {
+        return;
+    }
+    auto* g = toGraphics(gdiGraphics_);
+    const std::wstring& family = fontFamily.empty() ? theme::tokens().fontFamily : fontFamily;
+    auto* font = static_cast<Gdiplus::Font*>(render::fontStyled(family, fontSize, weight != FontWeight::Regular,
+                                                                   italic, underline, strike));
+    Gdiplus::StringFormat format;
+    format.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap);
+    format.SetAlignment(align == TextAlign::Left ? Gdiplus::StringAlignmentNear
+                        : align == TextAlign::Center ? Gdiplus::StringAlignmentCenter
+                                                     : Gdiplus::StringAlignmentFar);
+    format.SetLineAlignment(valign == TextVAlign::Top ? Gdiplus::StringAlignmentNear
+                           : valign == TextVAlign::Middle ? Gdiplus::StringAlignmentCenter
+                                                          : Gdiplus::StringAlignmentFar);
+    format.SetTrimming(ellipsis ? Gdiplus::StringTrimmingEllipsisCharacter : Gdiplus::StringTrimmingNone);
+    Gdiplus::RectF layout(rect.x, rect.y, rect.width, rect.height);
+    Gdiplus::SolidBrush brush(toGdiplus(color));
+    g->DrawString(text.c_str(), static_cast<INT>(text.size()), font, layout, &format, &brush);
+}
+
 Size Painter::measureText(const std::wstring& text, float fontSize, FontWeight weight)
 {
     return render::measureText(theme::tokens().fontFamily, fontSize, weight != FontWeight::Regular, text);

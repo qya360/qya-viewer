@@ -119,6 +119,8 @@ struct WindowHost::Impl {
     POINT dragStartWindow{};
     bool trackingMouse = false;
     Point lastPointer{};
+    HCURSOR appliedCursor = nullptr;
+    bool cursorApplied = false;
     HCURSOR bigCrosshairCursor = nullptr;
     float bigCrosshairScale = 0.0f;
 
@@ -315,50 +317,104 @@ struct WindowHost::Impl {
         if (root != nullptr) {
             shape = root->cursorAtPoint(logicalPos);
         }
+        HCURSOR desired = nullptr;
         if (shape == CursorShape::Hidden) {
-            SetCursor(nullptr);
-            return;
-        }
-        if (shape == CursorShape::BigCrosshair) {
+            desired = nullptr;
+        } else if (shape == CursorShape::BigCrosshair) {
             if (HCURSOR custom = bigCrosshair()) {
-                SetCursor(custom);
-                return;
+                desired = custom;
+            } else {
+                desired = LoadCursorW(nullptr, IDC_CROSS);
             }
-            SetCursor(LoadCursorW(nullptr, IDC_CROSS));
+        } else {
+            LPCWSTR id = IDC_ARROW;
+            switch (shape) {
+            case CursorShape::Hand:
+                id = IDC_HAND;
+                break;
+            case CursorShape::IBeam:
+                id = IDC_IBEAM;
+                break;
+            case CursorShape::SizeAll:
+                id = IDC_SIZEALL;
+                break;
+            case CursorShape::Crosshair:
+                id = IDC_CROSS;
+                break;
+            case CursorShape::SizeNWSE:
+                id = IDC_SIZENWSE;
+                break;
+            case CursorShape::SizeNESW:
+                id = IDC_SIZENESW;
+                break;
+            case CursorShape::SizeNS:
+                id = IDC_SIZENS;
+                break;
+            case CursorShape::SizeWE:
+                id = IDC_SIZEWE;
+                break;
+            case CursorShape::Arrow:
+            default:
+                id = IDC_ARROW;
+                break;
+            }
+            desired = LoadCursorW(nullptr, id);
+        }
+        // Avoid re-setting the same cursor on every WM_SETCURSOR / WM_MOUSEMOVE pair:
+        // redundant SetCursor calls on a layered full-screen overlay make the custom
+        // crosshair flash against the default arrow.
+        if (cursorApplied && desired == appliedCursor) {
             return;
         }
-        LPCWSTR id = IDC_ARROW;
-        switch (shape) {
-        case CursorShape::Hand:
-            id = IDC_HAND;
-            break;
-        case CursorShape::IBeam:
-            id = IDC_IBEAM;
-            break;
-        case CursorShape::SizeAll:
-            id = IDC_SIZEALL;
-            break;
-        case CursorShape::Crosshair:
-            id = IDC_CROSS;
-            break;
-        case CursorShape::SizeNWSE:
-            id = IDC_SIZENWSE;
-            break;
-        case CursorShape::SizeNESW:
-            id = IDC_SIZENESW;
-            break;
-        case CursorShape::SizeNS:
-            id = IDC_SIZENS;
-            break;
-        case CursorShape::SizeWE:
-            id = IDC_SIZEWE;
-            break;
-        case CursorShape::Arrow:
-        default:
-            id = IDC_ARROW;
-            break;
+        cursorApplied = true;
+        appliedCursor = desired;
+        SetCursor(desired);
+    }
+
+    void drawHoverTooltip(Painter& painter, Page* page)
+    {
+        if (page == nullptr) {
+            return;
         }
-        SetCursor(LoadCursorW(nullptr, id));
+        Widget* hover = page->hoveredWidget();
+        if (hover == nullptr || hover == page || !hover->effectivelyVisible()) {
+            return;
+        }
+        const std::wstring* tipPtr = nullptr;
+        for (Widget* owner = hover; owner != nullptr && owner != page; owner = owner->parent()) {
+            if (!owner->tooltip().empty()) {
+                tipPtr = &owner->tooltip();
+                break;
+            }
+        }
+        if (tipPtr == nullptr) {
+            return;
+        }
+        const std::wstring& tip = *tipPtr;
+        const float fontSize = 11.0f;
+        const Size measured = painter.measureText(tip, fontSize, FontWeight::Regular);
+        const float bubbleW = std::min(page->width() - 8.0f, measured.width + 16.0f);
+        const float bubbleH = 24.0f;
+        const Rect anchor = hover->absoluteBounds();
+        float x = anchor.x + anchor.width * 0.5f - bubbleW * 0.5f;
+        x = std::clamp(x, 4.0f, std::max(4.0f, page->width() - bubbleW - 4.0f));
+        float y = anchor.y + anchor.height + 6.0f;
+        if (anchor.y < 130.0f) {
+            // Header / toolbar buttons: keep the tip above the control so it never covers the
+            // editing surface right below the toolbar.
+            y = anchor.y - bubbleH - 6.0f;
+        }
+        if (y + bubbleH > page->height() - 4.0f) {
+            y = anchor.y - bubbleH - 6.0f;
+        }
+        y = std::clamp(y, 4.0f, std::max(4.0f, page->height() - bubbleH - 4.0f));
+        const Rect bubble{ x, y, bubbleW, bubbleH };
+        painter.fillRoundRect(bubble, 6.0f, Color::rgba(24, 30, 44, 242));
+        painter.strokeRoundRect(Rect::fromLTRB(bubble.x + 0.5f, bubble.y + 0.5f, bubble.right() - 0.5f,
+                                               bubble.bottom() - 0.5f),
+                                6.0f, Color::rgba(255, 255, 255, 40), 1.0f);
+        painter.drawText(tip, bubble, Color::rgb(244, 248, 255), fontSize, FontWeight::Regular, TextAlign::Center,
+                         TextVAlign::Middle, true);
     }
 
     void paintNow()
@@ -406,6 +462,9 @@ struct WindowHost::Impl {
             }
             if (root != nullptr) {
                 root->paint(painter);
+                if (auto* page = dynamic_cast<Page*>(root)) {
+                    drawHoverTooltip(painter, page);
+                }
             }
             g.Flush();
         }
@@ -740,6 +799,7 @@ struct WindowHost::Impl {
             }
             break;
         case WM_ACTIVATE:
+            cursorApplied = false;
             if (LOWORD(wParam) == WA_INACTIVE) {
                 if (root != nullptr) {
                     root->pointerLeave();
@@ -761,7 +821,14 @@ struct WindowHost::Impl {
             break;
         case WM_SETCURSOR:
             if (LOWORD(lParam) == HTCLIENT) {
-                updateCursor(lastPointer);
+                POINT cursor{};
+                Point p = lastPointer;
+                if (GetCursorPos(&cursor) && ScreenToClient(hwnd, &cursor)) {
+                    p = Point{ static_cast<float>(cursor.x) / scale - desc.margin,
+                               static_cast<float>(cursor.y) / scale - desc.margin };
+                    lastPointer = p;
+                }
+                updateCursor(p);
                 return TRUE;
             }
             break;
@@ -800,6 +867,7 @@ struct WindowHost::Impl {
         }
         case WM_MOUSELEAVE:
             trackingMouse = false;
+            cursorApplied = false;
             if (root != nullptr) {
                 root->pointerLeave();
             }

@@ -10,8 +10,9 @@
 namespace ui {
 
 namespace {
-constexpr float kTabPaddingX = 16.0f;
-constexpr float kIndicatorHeight = 2.0f;
+constexpr float kTabPaddingX = 20.0f;
+constexpr float kTabMinWidth = 96.0f;
+constexpr float kIndicatorHeight = 3.0f;
 } // namespace
 
 Tabs::Tabs(std::vector<std::wstring> items) : items_(std::move(items))
@@ -50,7 +51,7 @@ float Tabs::tabWidth() const
     for (const std::wstring& item : items_) {
         widest = std::max(widest, render::measureText(t.fontFamily, t.fontSizeItem, false, item).width);
     }
-    return widest + kTabPaddingX * 2.0f;
+    return std::max(widest + kTabPaddingX * 2.0f, kTabMinWidth);
 }
 
 Size Tabs::preferredSize() const
@@ -134,19 +135,24 @@ void Tabs::paintSelf(Painter& painter)
     const float baselineY = height() - 1.0f;
     painter.strokeLine(Point{ 0.0f, baselineY }, Point{ width(), baselineY }, t.divider, 1.0f);
     for (std::size_t i = 0; i < items_.size(); ++i) {
-        const Rect tab{ static_cast<float>(i) * w, 0.0f, w, height() - kIndicatorHeight };
+        const float x = static_cast<float>(i) * w;
         const bool isSelected = static_cast<int>(i) == selected_;
         const bool isHover = static_cast<int>(i) == hover_;
-        const Color color = isSelected || isHover ? t.textPrimary : t.textSecondary;
-        painter.drawText(items_[i], tab, color, t.fontSizeItem,
+        if (isSelected) {
+            // 与下方面板连为一体的页签：顶部圆角、底部与内容区衔接，底边线在页签下断开。
+            const Rect body{ x + 4.0f, 7.0f, w - 8.0f, height() - 7.0f };
+            const Color tabFill = Color::rgba(160, 195, 240, 34);
+            painter.fillRoundRect(Rect{ body.x, body.y, body.width, body.height }, 8.0f, tabFill);
+            painter.fillRect(Rect{ body.x, body.y + body.height - 9.0f, body.width, 9.0f }, tabFill);
+            painter.fillRect(Rect{ body.x + 10.0f, body.y, body.width - 20.0f, 2.0f }, t.accent);
+        } else if (isHover) {
+            painter.fillRoundRect(Rect{ x + 6.0f, 9.0f, w - 12.0f, height() - 17.0f }, t.radiusDefault, t.itemHoverBg);
+        }
+        const Rect textRect{ x, 7.0f, w, height() - 9.0f };
+        const Color color = isSelected ? Color::rgb(246, 251, 255) : (isHover ? t.textPrimary : t.textSecondary);
+        painter.drawText(items_[i], textRect, color, t.fontSizeItem,
                          isSelected ? FontWeight::Medium : FontWeight::Regular, TextAlign::Center, TextVAlign::Middle,
                          true);
-        if (isSelected) {
-            const float indicatorWidth = std::min(w - kTabPaddingX * 2.0f, w * 0.7f);
-            const Rect indicator{ tab.x + (w - indicatorWidth) * 0.5f, height() - kIndicatorHeight - 1.0f,
-                                  indicatorWidth, kIndicatorHeight };
-            painter.fillRoundRect(indicator, kIndicatorHeight * 0.5f, t.accent);
-        }
     }
     if (focusVisible()) {
         painter.strokeRoundRect(Rect::fromLTRB(0.5f, 0.5f, width() - 0.5f, height() - 0.5f), t.radiusSmall, t.focusRing,

@@ -48,6 +48,11 @@ public:
                   FontWeight weight = FontWeight::Regular, TextAlign align = TextAlign::Left,
                   TextVAlign valign = TextVAlign::Middle, bool ellipsis = true,
                   const std::wstring& fontFamily = std::wstring());
+    // Rich-text drawing with optional italic/underline/strike font styles.
+    void drawTextStyled(const std::wstring& text, const Rect& rect, const Color& color, float fontSize,
+                        FontWeight weight, bool italic, bool underline, bool strike, TextAlign align = TextAlign::Left,
+                        TextVAlign valign = TextVAlign::Middle, bool ellipsis = false,
+                        const std::wstring& fontFamily = std::wstring());
     Size measureText(const std::wstring& text, float fontSize, FontWeight weight = FontWeight::Regular);
     // Draws text with highlighted character ranges (subtle background + brighter
     // foreground) while keeping the same baseline, alignment and clipping as drawText.
