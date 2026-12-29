@@ -461,6 +461,8 @@ struct WindowHost::Impl {
                 backdrop(painter, Rect{ 0.0f, 0.0f, desc.width, desc.height });
             }
             if (root != nullptr) {
+                root->setPaintDamage(full ? Rect{} : Rect{ damageLeft, damageTop, damageRight - damageLeft,
+                                                           damageBottom - damageTop });
                 root->paint(painter);
                 if (auto* page = dynamic_cast<Page*>(root)) {
                     drawHoverTooltip(painter, page);

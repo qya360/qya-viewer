@@ -108,6 +108,13 @@ public:
     virtual bool caretRect(Rect& pageRect) const;
 
     void setInvalidateHandler(std::function<void(const Rect&)> handler);
+    // Invalidate only a page-local rectangle (e.g. an animated task bar) so the
+    // host can clip repaint work instead of redrawing the whole page.
+    void invalidateRect(const Rect& localRect);
+    // The host sets the logical damage rectangle before each paint pass so
+    // self-drawn pages can skip regions whose pixels cannot change.
+    void setPaintDamage(const Rect& rect) { paintDamage_ = rect; }
+    Rect paintDamage() const { return paintDamage_; }
 
 protected:
     virtual void paintSelf(Painter& painter);
@@ -132,6 +139,7 @@ private:
     Widget* parent_ = nullptr;
     std::vector<std::unique_ptr<Widget>> children_;
     std::unique_ptr<Layout> layout_;
+    Rect paintDamage_;
     std::function<void(const Rect&)> invalidateHandler_;
 };
 

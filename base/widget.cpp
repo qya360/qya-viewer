@@ -164,6 +164,23 @@ void Widget::invalidate()
     }
 }
 
+void Widget::invalidateRect(const Rect& localRect)
+{
+    if (localRect.width <= 0.0f || localRect.height <= 0.0f) {
+        invalidate();
+        return;
+    }
+    Widget* root = this;
+    while (root->parent_ != nullptr) {
+        root = root->parent_;
+    }
+    if (!root->invalidateHandler_) {
+        return;
+    }
+    const Rect abs = absoluteBounds();
+    root->invalidateHandler_(Rect{ abs.x + localRect.x, abs.y + localRect.y, localRect.width, localRect.height });
+}
+
 Widget* Widget::hitTest(const Point& local)
 {
     if (!visible_ || !bounds_.contains(local)) {
